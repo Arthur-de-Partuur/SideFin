@@ -2,6 +2,11 @@
   "schema": 1,
   "versions": [
     {
+      "orcaVersion": "2.5.3",
+      "file": "2.5.3.json",
+      "generatedAt": "2026-11-30T16:58:17.866Z"
+    },
+    {
       "orcaVersion": "2.5.2",
       "file": "2.5.2.json",
       "generatedAt": "2026-11-24T12:43:13.980Z"
