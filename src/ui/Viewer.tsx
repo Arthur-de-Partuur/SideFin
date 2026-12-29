@@ -7,9 +7,13 @@ import { download } from './download';
 import { Editor, type EditTarget } from './Editor';
 import { AdviceDialog, adviceFor, CalibrateDialog, CalibrationPanel, ManufacturerBar } from './Filament';
 import { dueList, TESTS, type Calibration, type CalibrationTest, type SideFinData } from '../core/sidefin';
+import { sinceMarks, type SinceMark } from '../core/since';
 import {
   buildRows,
   columnsFor,
+  compareFamily,
+  COMPARE_MAX,
+  oddOnes,
   countDiffers,
   countWarnings,
   typeFamilies,
@@ -95,6 +99,7 @@ function ValueCell({
   const cls = ['v', v.long ? 'txt' : '', cell.differs ? 'dev' : '', cell.own ? 'own' : cell.origin === 'default' ? 'builtin' : '', edited ? 'edited' : '', onEdit ? 'editable' : '', extra].join(' ');
   const title = [
     cell.origin ? sourceText(cell as Cell) : note,
+    cell.origin && note ? note : '',
     v.unknownChoice ? 'Old value: Orca converts or ignores it.' : '',
     cell.warning ? `${cell.warning.level === 'warn' ? 'Warning' : 'Note'}: ${cell.warning.text}` : '',
     cell.explained ? 'Marked as deliberate: no warning shown.' : '',
@@ -117,9 +122,21 @@ function ValueCell({
   );
 }
 
+type Mode = 'nozzle' | 'type' | 'compare';
+
+const readJson = <T,>(k: string, fallback: T): T => {
+  try {
+    return (JSON.parse(store.get(k) ?? '') as T) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
 export function Viewer({
   baseline,
-  previous,
+  history,
+  printerName,
+  onOrcaUpdate,
   presets,
   printers,
   changed,
@@ -129,8 +146,11 @@ export function Viewer({
   onData,
 }: {
   baseline: Baseline;
-  /** Defaults of the Orca version before, for "new in" marks. */
-  previous?: Baseline;
+  /** Defaults from the Orca version you come from up to the chosen one, oldest first, for the update labels. */
+  history?: Baseline[];
+  printerName?: string;
+  /** Open "What changed in Orca". */
+  onOrcaUpdate: () => void;
   presets: PresetFile[];
   printers?: PrinterFamily;
   /** Settings changed in SideFin and not exported yet, per preset path. */
@@ -161,11 +181,56 @@ export function Viewer({
   };
   const [kind, setKind] = useState<PresetKind>('filament');
   const [picked, setPicked] = useState<Record<string, string>>({});
-  const [byType, setByType] = useState(store.get('byType') === '1');
+  // By nozzle (one preset, its nozzles side by side), By type (filaments of one type) or Compare (presets you tick).
+  const [modes, setModes] = useState<Record<string, Mode>>(() => {
+    try {
+      return JSON.parse(store.get('modes') ?? '') as Record<string, Mode>;
+    } catch {
+      return { filament: store.get('byType') === '1' ? 'type' : 'nozzle' };
+    }
+  });
+  const mode: Mode = kind === 'printer' ? 'nozzle' : kind === 'process' && modes[kind] === 'type' ? 'nozzle' : (modes[kind] ?? 'nozzle');
+  const setMode = (m: Mode) => {
+    const next = { ...modes, [kind]: m };
+    setModes(next);
+    store.set('modes', JSON.stringify(next));
+  };
+  const typeMode = kind === 'filament' && mode === 'type';
+  const compareMode = kind !== 'printer' && mode === 'compare';
+  /** One nozzle for all columns: By type and Compare. */
+  const oneNozzle = typeMode || compareMode;
   const [typeNozzle, setTypeNozzle] = useState<string | undefined>(store.get('typeNozzle'));
-  const typeMode = kind === 'filament' && byType;
   const tNozzle = typeNozzle && allNozzles.includes(typeNozzle) ? typeNozzle : (allNozzles.find((n) => Number(n) === 0.4) ?? allNozzles[0]);
   const pickKey = typeMode ? `type:${tNozzle}` : kind;
+  // The presets ticked for Compare, per tab, and saved sets of them; remembered in this browser.
+  const [ticked, setTicked] = useState<Record<string, string[]>>(() => readJson('compare', {}));
+  const tickedNow = useMemo(() => ticked[kind] ?? [], [ticked, kind]);
+  const keepTicked = (names: string[]) => {
+    const next = { ...ticked, [kind]: names };
+    setTicked(next);
+    store.set('compare', JSON.stringify(next));
+  };
+  const toggleTick = (name: string) => keepTicked(tickedNow.includes(name) ? tickedNow.filter((x) => x !== name) : tickedNow.length < COMPARE_MAX ? [...tickedNow, name] : tickedNow);
+  // A nozzle chosen for one column, per tab and preset; without one a column takes the nozzle at the top.
+  const [colNozzles, setColNozzles] = useState<Record<string, Record<string, string>>>(() => readJson('compareNozzles', {}));
+  const colNozzlesNow = useMemo(() => colNozzles[kind] ?? {}, [colNozzles, kind]);
+  const keepColNozzles = (next: Record<string, string>) => {
+    const all = { ...colNozzles, [kind]: next };
+    setColNozzles(all);
+    store.set('compareNozzles', JSON.stringify(all));
+  };
+  /** A saved set: the ticked presets, and the nozzles chosen per column (older sets hold only the names). */
+  type CompareSet = string[] | { names: string[]; nozzles: Record<string, string> };
+  const setNames = (x: CompareSet) => (Array.isArray(x) ? x : x.names);
+  const [sets, setSets] = useState<Record<string, Record<string, CompareSet>>>(() => readJson('compareSets', {}));
+  const setsNow = sets[kind] ?? {};
+  const keepSets = (next: Record<string, CompareSet>) => {
+    const all = { ...sets, [kind]: next };
+    setSets(all);
+    store.set('compareSets', JSON.stringify(all));
+  };
+  const [setName, setSetName] = useState<string>();
+  const [onlySince, setOnlySince] = useState(false);
   const [level, setLevel] = useState<Level>('advanced');
   const [onlyDiffers, setOnlyDiffers] = useState(true);
   const [onlyNozzles, setOnlyNozzles] = useState(false);
@@ -199,7 +264,11 @@ export function Viewer({
     () => (typeMode ? typeFamilies(baseline, presets, printers, tNozzle) : families(presets, kind, printers)),
     [typeMode, baseline, presets, kind, printers, tNozzle],
   );
-  const visible = (c: { nozzle?: string }) => typeMode || c.nozzle === undefined || !hidden.includes(c.nozzle);
+  const compared = useMemo(
+    () => (compareMode ? compareFamily(presets, kind, printers, tNozzle, tickedNow.filter((n) => fams.some((f) => f.name === n)), colNozzlesNow) : undefined),
+    [compareMode, presets, kind, printers, tNozzle, tickedNow, fams, colNozzlesNow],
+  );
+  const visible = (c: { nozzle?: string }) => oneNozzle || c.nozzle === undefined || !hidden.includes(c.nozzle);
   const counts = useMemo(
     () =>
       Object.fromEntries(
@@ -210,16 +279,31 @@ export function Viewer({
           return [f.name, { differs: countDiffers(r), warnings: countWarnings(r, 'warn') }];
         }),
       ),
-    [fams, baseline, presets, printers, kind, level, hidden, typeMode, isExplained],
+    [fams, baseline, presets, printers, kind, level, hidden, oneNozzle, isExplained],
   );
-  const family = fams.find((f) => f.name === picked[pickKey]) ?? fams[0];
+  const family = compared ? (compared.family.members.length > 0 ? compared.family : undefined) : (fams.find((f) => f.name === picked[pickKey]) ?? fams[0]);
   const view = useMemo(() => {
     if (!family) return undefined;
     const all = columnsFor(baseline, family, presets, printers);
     const columns = all.columns.filter(visible);
     return { columns, dflt: all.dflt, parents: all.parents, rows: buildRows(baseline, kind, columns, all.dflt, isExplained) };
-  }, [family, baseline, presets, printers, kind, hidden, typeMode, isExplained]);
-  const filamentView = kind === 'filament' && !typeMode && !!view && !!family;
+  }, [family, baseline, presets, printers, kind, hidden, oneNozzle, isExplained]);
+  // Labels for what changed since the Orca version you come from.
+  const since = history && history.length > 1 ? history[0].orcaVersion : undefined;
+  const marks = useMemo<Record<string, SinceMark>>(() => (family && history ? sinceMarks(history, family, presets, printerName) : {}), [family, history, presets, printerName]);
+  const isMarked = (r: Row) => !!marks[r.key] || (!r.def && r.cells.some((c) => c.own));
+  /** Per tab, for the summary: settings new since then, and presets whose defaults changed. */
+  const sinceSummary = useMemo(() => {
+    if (!history || history.length < 2) return undefined;
+    const first = history[0];
+    const last = history[history.length - 1];
+    const added = last.presetKeys[kind].filter((k) => !(k in first.settings)).length;
+    const changed = families(presets, kind, printers)
+      .filter((f) => Object.values(sinceMarks(history, f, presets, printerName)).some((m) => m.changedIn))
+      .map((f) => f.name);
+    return { added, changed };
+  }, [history, kind, presets, printers, printerName]);
+  const filamentView = kind === 'filament' && !oneNozzle && !!view && !!family;
   const advice = filamentView ? data.advice[family!.name] : undefined;
   const vendorValue = view?.columns[0]?.resolved.values.filament_vendor?.value;
   const vendor = Array.isArray(vendorValue) ? vendorValue[0] : vendorValue;
@@ -259,9 +343,12 @@ export function Viewer({
     } else onData(nextData);
     setCalibrating(undefined);
   };
-  const showDue = kind === 'filament' && !typeMode;
-  const rows = view ? filterRows(view.rows, { level, onlyDiffers, onlyNozzlesDiffer: onlyNozzles, onlyWarnings, search }) : [];
-  const levelRows = view ? filterRows(view.rows, { level }) : [];
+  const showDue = kind === 'filament' && !oneNozzle;
+  const sinceOn = onlySince && !!since;
+  // "Only what changed since" shows every changed setting, also those Orca hides at this level.
+  const rowLevel: Level = sinceOn ? 'all' : level;
+  const rows = view ? filterRows(view.rows, { level: rowLevel, onlyDiffers, onlyNozzlesDiffer: onlyNozzles, onlyWarnings, search }).filter((r) => !sinceOn || isMarked(r)) : [];
+  const levelRows = view ? filterRows(view.rows, { level: rowLevel }) : [];
   const warnCount = countWarnings(levelRows);
   // Orca's pages as tabs, remembered per tab (Printer, Filament, Process).
   const pageInfo = pageList(levelRows, rows);
@@ -278,7 +365,7 @@ export function Viewer({
     setPageChoice(next);
     store.set('pages', JSON.stringify(next));
   };
-  const filtering = onlyDiffers || onlyNozzles || onlyWarnings || !!search.trim();
+  const filtering = onlyDiffers || onlyNozzles || onlyWarnings || sinceOn || !!search.trim();
   const pageRows = rows.filter((r) => r.page === page);
   // Collapsed groups, by tab, page and group, remembered.
   const [collapsed, setCollapsed] = useState<string[]>(() => (store.get('collapsed') ?? '').split('\n').filter(Boolean));
@@ -367,20 +454,25 @@ export function Viewer({
           ))}
         </div>
         <input className="search" type="search" placeholder="Search settings" value={search} onChange={(e) => setSearch(e.target.value)} />
-        {kind === 'filament' && (
-          <div className="seg" role="group" aria-label="Group filaments">
-            <button className={byType ? '' : 'on'} title="One preset at a time, its nozzles side by side" onClick={() => (setByType(false), store.set('byType', '0'))}>
+        {kind !== 'printer' && (
+          <div className="seg" role="group" aria-label="Columns">
+            <button className={mode === 'nozzle' ? 'on' : ''} title="One preset at a time, its nozzles side by side" onClick={() => setMode('nozzle')}>
               By nozzle
             </button>
-            <button className={byType ? 'on' : ''} title="All filaments of one type side by side, for one nozzle" onClick={() => (setByType(true), store.set('byType', '1'))}>
-              By type
+            {kind === 'filament' && (
+              <button className={typeMode ? 'on' : ''} title="All filaments of one type side by side, for one nozzle" onClick={() => setMode('type')}>
+                By type
+              </button>
+            )}
+            <button className={compareMode ? 'on' : ''} title={`Tick up to ${COMPARE_MAX} presets in the list to see them side by side, for one nozzle`} onClick={() => setMode('compare')}>
+              Compare
             </button>
           </div>
         )}
-        {typeMode && allNozzles.length > 1 && (
+        {oneNozzle && allNozzles.length > 1 && (
           <label className="pick">
             Nozzle{' '}
-            <select value={tNozzle} onChange={(e) => (setTypeNozzle(e.target.value), store.set('typeNozzle', e.target.value))}>
+            <select value={tNozzle} title={compareMode ? 'The nozzle for all columns; each column header can then pick its own' : undefined} onChange={(e) => (setTypeNozzle(e.target.value), store.set('typeNozzle', e.target.value), compareMode && keepColNozzles({}))}>
               {allNozzles.map((n) => (
                 <option key={n} value={n}>
                   {Number(n).toFixed(2)}
@@ -389,7 +481,7 @@ export function Viewer({
             </select>
           </label>
         )}
-        {!typeMode && allNozzles.length > 1 && (
+        {!oneNozzle && allNozzles.length > 1 && (
           <div className="nozzles" role="group" aria-label="Nozzles shown">
             <span className="lbl">Nozzles</span>
             {allNozzles.map((n) => (
@@ -414,9 +506,19 @@ export function Viewer({
             </label>
           )}
           {fams.length === 0 && <p className="muted small">None found for this printer.</p>}
+          {compareMode && <p className="muted small tickhint">Tick up to {COMPARE_MAX} presets; each becomes a column.</p>}
           {fams.filter((f) => !(showDue && onlyDue) || dueCount[f.name]).map((f) => (
-            <button key={f.name} className={`fam${f === family ? ' on' : ''}`} onClick={() => setPicked({ ...picked, [pickKey]: f.name })}>
+            <button
+              key={f.name}
+              className={`fam${compareMode ? (tickedNow.includes(f.name) ? ' sel' : '') : f === family ? ' on' : ''}`}
+              role={compareMode ? 'checkbox' : undefined}
+              aria-checked={compareMode ? tickedNow.includes(f.name) : undefined}
+              disabled={compareMode && !tickedNow.includes(f.name) && tickedNow.length >= COMPARE_MAX}
+              title={compareMode && !tickedNow.includes(f.name) && tickedNow.length >= COMPARE_MAX ? `At most ${COMPARE_MAX} presets side by side` : undefined}
+              onClick={() => (compareMode ? toggleTick(f.name) : setPicked({ ...picked, [pickKey]: f.name }))}
+            >
               <span>
+                {compareMode && <input type="checkbox" tabIndex={-1} readOnly checked={tickedNow.includes(f.name)} />}
                 {f.name}
                 {showDue && dueCount[f.name] > 0 && (
                   <span className="tocal" title="Pressure advance or max flow tests not done yet, or done on other hardware">
@@ -430,15 +532,108 @@ export function Viewer({
                     !{counts[f.name].warnings}
                   </span>
                 )}
+                {sinceSummary?.changed.includes(f.name) && <span className="sincedot" title={`A default this preset uses changed since Orca ${since}`} />}
                 <span className="cnt" title="Settings that differ from the default">
                   {counts[f.name]?.differs || ''}
                 </span>
               </span>
             </button>
           ))}
+          {compareMode && (
+            <div className="selbar small">
+              <span className="muted">
+                {tickedNow.length} of {COMPARE_MAX} chosen
+              </span>
+              {tickedNow.length > 0 && (
+                <span className="row">
+                  <button className="linkbtn" onClick={() => keepTicked([])}>
+                    Clear
+                  </button>
+                  {tickedNow.length > 1 && setName === undefined && (
+                    <button className="linkbtn" onClick={() => setSetName('')}>
+                      Save as set…
+                    </button>
+                  )}
+                </span>
+              )}
+              {setName !== undefined && (
+                <form
+                  className="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!setName.trim()) return;
+                    const nozzles = Object.fromEntries(Object.entries(colNozzlesNow).filter(([n]) => tickedNow.includes(n)));
+                    keepSets({ ...setsNow, [setName.trim()]: Object.keys(nozzles).length ? { names: tickedNow, nozzles } : tickedNow });
+                    setSetName(undefined);
+                  }}
+                >
+                  <input autoFocus value={setName} placeholder="Name of the set" onChange={(e) => setSetName(e.target.value)} />
+                  <button type="submit" className="linkbtn" disabled={!setName.trim()}>
+                    Save
+                  </button>
+                  <button type="button" className="linkbtn" onClick={() => setSetName(undefined)}>
+                    Cancel
+                  </button>
+                </form>
+              )}
+              {Object.keys(setsNow).length > 0 && (
+                <>
+                  <span className="lbl">Saved sets</span>
+                  {Object.entries(setsNow).map(([name, set]) => (
+                    <span key={name} className="row set">
+                      <button
+                        className="linkbtn"
+                        title={setNames(set).map((n) => (!Array.isArray(set) && set.nozzles[n] ? `${n} (${Number(set.nozzles[n]).toFixed(2)})` : n)).join(', ')}
+                        onClick={() => {
+                          keepTicked(setNames(set).slice(0, COMPARE_MAX));
+                          keepColNozzles(Array.isArray(set) ? {} : set.nozzles);
+                        }}
+                      >
+                        {name}
+                      </button>
+                      <button
+                        className="linkbtn muted"
+                        aria-label={`Remove the set ${name}`}
+                        title="Remove this set"
+                        onClick={() => {
+                          const next = { ...setsNow };
+                          delete next[name];
+                          keepSets(next);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
+          {sinceSummary && (
+            <div className="sincebox small">
+              <span className="muted">
+                Since Orca {since}: {sinceSummary.added} new {sinceSummary.added === 1 ? 'setting' : 'settings'} on this tab, {sinceSummary.changed.length}{' '}
+                {sinceSummary.changed.length === 1 ? 'preset uses a default that changed' : 'presets use a default that changed'}
+                {sinceSummary.changed.length > 0 && <i className="sincedot" />}
+              </span>
+              <button className={`linkbtn${onlySince ? ' on' : ''}`} onClick={() => setOnlySince(!onlySince)}>
+                {onlySince ? 'Show all settings' : `Show only what changed since ${since}`}
+              </button>
+              <button className="linkbtn" onClick={onOrcaUpdate}>
+                What changed in Orca…
+              </button>
+            </div>
+          )}
         </aside>
 
         <main className="main">
+          {compareMode && !family && (
+            <p className="muted">
+              {tickedNow.length === 0
+                ? `Tick two or more presets in the list to see them side by side, for the ${tNozzle ? `${Number(tNozzle).toFixed(2)} nozzle` : 'chosen nozzle'}.`
+                : `None of the ticked presets has a preset for the ${tNozzle ? `${Number(tNozzle).toFixed(2)} nozzle` : 'chosen nozzle'}. Pick another nozzle at the top.`}
+            </p>
+          )}
           {family && view && (
             <>
               <div className="mhead">
@@ -447,16 +642,27 @@ export function Viewer({
                   <span className="muted small">
                     compared with <b>{view.dflt.name}</b>
                     {view.columns.length === 0 && ' · none of the chosen nozzles has this preset'}
-                    {view.parents.length > 1 && ` (the ${typeMode ? "filaments" : "nozzles"} inherit from different presets: ${view.parents.join(', ')})`}
+                    {view.parents.length > 1 && ` (the ${typeMode ? 'filaments' : compareMode ? 'presets' : 'nozzles'} inherit from different presets: ${view.parents.join(', ')})`}
                   </span>
                 )}
+                {compared && compared.missing.length > 0 && (
+                  <span className="muted small">
+                    · no preset for {compared.missing.map((n) => `${n} (${Number(colNozzlesNow[n] ?? tNozzle).toFixed(2)})`).join(', ')}
+                  </span>
+                )}
+                {compareMode && tickedNow.length === 1 && <span className="muted small">· tick one more preset to compare</span>}
                 <div className="chips">
                   <button className={`chip${onlyDiffers ? ' on' : ''}`} onClick={() => setOnlyDiffers(!onlyDiffers)}>
                     Only where I differ from the default
                   </button>
                   {view.columns.length > 1 && (
                     <button className={`chip${onlyNozzles ? ' on' : ''}`} onClick={() => setOnlyNozzles(!onlyNozzles)}>
-                      {typeMode ? 'Only where filaments differ' : 'Only where nozzles differ'}
+                      {typeMode ? 'Only where filaments differ' : compareMode ? 'Only where they differ' : 'Only where nozzles differ'}
+                    </button>
+                  )}
+                  {since && (
+                    <button className={`chip${onlySince ? ' on' : ''}`} title={`Settings that are new, have a changed default, or that Orca no longer knows, since Orca ${since}`} onClick={() => setOnlySince(!onlySince)}>
+                      Only what changed since {since}
                     </button>
                   )}
                   {(warnCount > 0 || onlyWarnings) && (
@@ -523,6 +729,24 @@ export function Viewer({
                       {view.columns.map((c) => (
                         <th key={c.name} title={c.name}>
                           {c.label}
+                          {compareMode && c.nozzle && (compared?.nozzles[c.label]?.filter(Boolean).length ?? 0) > 1 ? (
+                            <small className="thsub">
+                              <select
+                                aria-label={`Nozzle for ${c.label}`}
+                                value={c.nozzle}
+                                onChange={(e) => keepColNozzles({ ...colNozzlesNow, [c.label]: e.target.value })}
+                              >
+                                {compared!.nozzles[c.label].filter((n): n is string => !!n).map((n) => (
+                                  <option key={n} value={n}>
+                                    {Number(n).toFixed(2)}
+                                  </option>
+                                ))}
+                              </select>{' '}
+                              nozzle
+                            </small>
+                          ) : (
+                            compareMode && c.nozzle && <small className="thsub">{Number(c.nozzle).toFixed(2)} nozzle</small>
+                          )}
                         </th>
                       ))}
                       <th title={view.dflt?.name}>{defaultLabel(view.dflt)}</th>
@@ -542,6 +766,7 @@ export function Viewer({
                       const showHead = head !== lastHead;
                       lastHead = head;
                       const closed = collapsed.includes(groupId(r.group));
+                      const odds = oddOnes(r);
                       return (
                         <Fragment key={r.key}>
                           {showHead && (
@@ -563,10 +788,18 @@ export function Viewer({
                                   i<span className="tipbox" role="tooltip">{r.def.tooltip}</span>
                                 </span>
                               )}
-                              {r.nozzlesDiffer && view.columns.length > 1 && <i className="nzdot" title="The nozzles differ" />}
-                              {previous && r.def && !(r.key in previous.settings) && (
-                                <span className="tag new" title={`Orca ${previous.orcaVersion} did not have this setting`}>
-                                  new in {baseline.orcaVersion}
+                              {r.nozzlesDiffer && view.columns.length > 1 && <i className="nzdot" title={oneNozzle ? 'The presets differ' : 'The nozzles differ'} />}
+                              {marks[r.key]?.newIn && (
+                                <span className="tag new" title={`Orca ${since} did not have this setting; it came in Orca ${marks[r.key].newIn}`}>
+                                  new in {marks[r.key].newIn}
+                                </span>
+                              )}
+                              {marks[r.key]?.changedIn && (
+                                <span
+                                  className="tag chg"
+                                  title={`The default changed in Orca ${marks[r.key].changedIn}. In Orca ${since} it was: ${showValue(r.def, marks[r.key].was).full ?? showValue(r.def, marks[r.key].was).text}${r.cells.some((c) => !c.own) ? '\nPresets that inherit it now print with the new value.' : ''}`}
+                                >
+                                  default changed in {marks[r.key].changedIn} · was {showValue(r.def, marks[r.key].was).text}
                                 </span>
                               )}
                               {!r.def && r.cells.some((c) => c.own) && (
@@ -581,6 +814,7 @@ export function Viewer({
                             </td>
                             {r.cells.map((c, i) => {
                               const col = view.columns[i];
+                              const odd = compareMode && odds[i];
                               const edited = !!col.file && changed[col.file.path]?.includes(r.key);
                               return (
                                 <ValueCell
@@ -588,10 +822,12 @@ export function Viewer({
                                   row={r}
                                   cell={c}
                                   open={opened.has(r.key)}
+                                  extra={odd ? 'odd' : ''}
+                                  note={odd ? 'Different from the other presets' : undefined}
                                   edited={edited}
                                   onEdit={
                                     col.file && !r.def?.readonly
-                                      ? () => setEditing({ key: r.key, label: labelOf(r), def: r.def, column: col, cell: c, dflt: r.dflt?.value, dfltLabel: defaultLabel(view.dflt), edited, perVariant: !!sliceOf(col, r.key), others: typeMode ? view.columns.filter((x) => x.file && x !== col).length : 0, warn: (v) => warningFor(r.key, r.def, v, r.dflt?.value, { nozzle: col.nozzle, values: Object.fromEntries(Object.entries(col.resolved.values).map(([k, x]) => [k, x.value])) }), inFile: edited ? { value: inFileValue(col, r.key) } : undefined, onRestore: () => restore(col, r.key), onExplain: (on) => explain(view.columns.map((x, j) => ({ name: x.name, value: r.cells[j].value })).filter((_, j) => (on ? r.cells[j].warning : r.cells[j].explained)), r.key, on) })
+                                      ? () => setEditing({ key: r.key, label: labelOf(r), def: r.def, column: col, cell: c, dflt: r.dflt?.value, dfltLabel: defaultLabel(view.dflt), edited, perVariant: !!sliceOf(col, r.key), others: oneNozzle ? view.columns.filter((x) => x.file && x !== col).length : 0, othersNoun: kind === 'filament' ? 'filament' : 'preset', warn: (v) => warningFor(r.key, r.def, v, r.dflt?.value, { nozzle: col.nozzle, values: Object.fromEntries(Object.entries(col.resolved.values).map(([k, x]) => [k, x.value])) }), inFile: edited ? { value: inFileValue(col, r.key) } : undefined, onRestore: () => restore(col, r.key), onExplain: (on) => explain(view.columns.map((x, j) => ({ name: x.name, value: r.cells[j].value })).filter((_, j) => (on ? r.cells[j].warning : r.cells[j].explained)), r.key, on) })
                                       : undefined
                                   }
                                 />
@@ -623,8 +859,19 @@ export function Viewer({
                 </span>
                 <span>
                   <i className="sw nzdot" />
-                  Nozzles differ
+                  {oneNozzle ? 'Presets differ' : 'Nozzles differ'}
                 </span>
+                {compareMode && (
+                  <span>
+                    <i className="sw odd" />
+                    Different from the other presets
+                  </span>
+                )}
+                {since && (
+                  <span>
+                    <span className="tag new">new in</span> <span className="tag chg">default changed in</span> since Orca {since} (hover for the old value)
+                  </span>
+                )}
                 <span>
                   <span className="warnmark">!</span> Likely a mistake: line width vs nozzle, or temperature vs the filament's range
                 </span>

@@ -2,6 +2,35 @@
 
 Goal ids refer to [docs/PURPOSE.md](docs/PURPOSE.md).
 
+## 1.0.0 (2026-12-29)
+
+Step 7: save straight into the Orca data folder (G4). Also Compare, to see any presets side by side with a nozzle per column (G1, G3), labels for what changed since the Orca version you come from (G5), and the Orca 2.5.3, 2.5.4 and 2.5.5 defaults.
+
+### 1.0.0-dev.3 (2026-12-29)
+
+- Compare: each column has its own nozzle choice in its header, so you can put a 0.40 preset next to a 0.60 one, for example to compare speeds, which depend on the printer's motion. The nozzle at the top sets all columns at once; a newly ticked preset starts with it. Saved sets keep the nozzle of each column. With mixed nozzles, settings that follow the nozzle (line widths, layer heights) naturally differ. (G1, G3, Arthur's test remark F1)
+
+### 1.0.0-dev.2 (2026-12-29)
+
+- Compare (Filament and Process tabs, next to By nozzle and By type): tick up to 6 presets in the list and see them side by side for one nozzle, next to the printer maker's default. "Only where they differ" shows just the settings where they are not the same; a blue box marks the one value that differs from the other presets. Click a value to change it, with "Also set this for the other presets shown". Download CSV works as usual. The ticked presets are remembered, and "Save as set…" keeps a named set to tick again in one click (in this browser). (G1, G3, Arthur's request)
+- "I come from" (top bar): the Orca version you used before (default: the version before the chosen one). The table labels each setting since then: blue "new in 2.5.5" for a new setting, orange "default changed in 2.5.4 · was 0" where the printer maker's profile or Orca's built-in default changed (hover for the old value), and red "unknown to Orca" as before. Before, "new in" only compared with the version just before. (G5, Arthur's request)
+- Below the preset list: since that version, how many settings on this tab are new and how many presets use a default that changed (an orange dot marks those presets), "Show only what changed since …" and a link to What changed in Orca, which now starts from the same version. The filter "Only what changed since …" also shows changed settings that Orca hides at the chosen level. (G5)
+- Orca defaults for 2.5.3, 2.5.4 and 2.5.5 (added by the weekly check). From 2.5.2 to 2.5.5: 1 new setting, no built-in defaults changed, no RatRig printer or process profiles changed, 2 RatRig filament profiles changed. (G5)
+
+### 1.0.0-dev.1
+
+- Save replaces Export in Chrome and Edge: it writes the changed presets and `sidefin/sidefin.json` into your Orca data folder. The browser asks once per visit for permission to edit files. Firefox, which cannot write to folders, keeps Export. (G4)
+  - The Save dialog starts with "Close Orca first": Orca reads presets only when it starts, and saving in Orca would overwrite SideFin's save.
+  - "Make a backup first" (on by default; a red line says what you lose when you turn it off) copies the files as they are on disk to `sidefin/backup/<date time>/`, with a `backup-info.json`.
+  - "Keep only the last 10 backups" (remembered); the dialog says how many older backups this removes before you save. Only SideFin's own backup folders are ever removed.
+  - SideFin notes each file's time and size when it reads the folder. A file that changed on disk since (for example saved in Orca) is shown with both, and you choose "Skip this file" (default; your changes stay, unsaved) or "Overwrite anyway" (the newer file goes into the backup first).
+  - Files are written through a temporary file and swapped in, so a crash cannot leave half a file. After saving, SideFin reads the folder again.
+- Backups (top bar): every backup with date and files, and Restore, which backs up the current files first. Restore waits until you have saved or discarded your changes. The zip download of all presets moved into this dialog. (G4)
+- SideFin's backup folder is never read as presets.
+- Printer tab: the pages now come in Orca's order (Basic information, Machine G-code, Multimaterial, Extruder, Motion ability, Notes). (G1)
+
+- Printer tab: the pages now come in Orca's order (Basic information, Machine G-code, Multimaterial, Extruder, Motion ability, Notes). (G1)
+
 ## 0.5.0 (2026-11-26)
 
 Step 5: what an Orca update changes (G5, P5).

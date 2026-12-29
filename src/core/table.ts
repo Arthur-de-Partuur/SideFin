@@ -243,8 +243,16 @@ export function filterRows(rows: Row[], f: RowFilter): Row[] {
 
 export const OTHER_PAGE = 'Not shown in Orca';
 
-/** Orca adds the filament's Setting Overrides page after Cooling (TabFilament::add_filament_overrides_page). */
-const PAGE_AFTER: Record<string, string> = { 'Setting Overrides': 'Cooling' };
+/**
+ * Pages Orca shows in another place than its source order suggests, applied in turn:
+ * the filament's Setting Overrides page comes after Cooling (TabFilament::add_filament_overrides_page),
+ * and on the printer tab Motion ability and Notes come after Extruder (as Orca 2.5 shows them).
+ */
+const PAGE_AFTER: [page: string, after: string][] = [
+  ['Setting Overrides', 'Cooling'],
+  ['Motion ability', 'Extruder'],
+  ['Notes', 'Motion ability'],
+];
 
 export interface PageInfo {
   page: string;
@@ -277,7 +285,7 @@ export function pages(levelRows: Row[], shownRows: Row[]): PageInfo[] {
   }
   const list = [...out.values()].filter((p) => p.page !== OTHER_PAGE);
   // Pages Orca builds in a separate function and inserts elsewhere.
-  for (const [page, after] of Object.entries(PAGE_AFTER)) {
+  for (const [page, after] of PAGE_AFTER) {
     const i = list.findIndex((p) => p.page === page);
     const j = list.findIndex((p) => p.page === after);
     if (i < 0 || j < 0) continue;
@@ -362,4 +370,61 @@ export function typeFamilies(baseline: Baseline, presets: PresetFile[], printers
   return [...map.entries()]
     .map(([name, members]) => ({ kind: 'filament' as const, name, members: members.sort((a, b) => a.label!.localeCompare(b.label!)) }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Most presets SideFin compares side by side in Compare mode. */
+export const COMPARE_MAX = 6;
+
+/**
+ * Compare mode: the presets you ticked, side by side. Each column is one
+ * preset family's member for its nozzle: the nozzle chosen for that column,
+ * else the nozzle chosen at the top (or the family's preset for all nozzles).
+ * Ticked presets that have no preset for their nozzle are listed apart.
+ */
+export function compareFamily(
+  presets: PresetFile[],
+  kind: PresetKind,
+  printers: PrinterFamily | undefined,
+  nozzle: string | undefined,
+  names: string[],
+  nozzleFor: Record<string, string> = {},
+): { family: Family; missing: string[]; nozzles: Record<string, (string | undefined)[]> } {
+  const all = families(presets, kind, printers);
+  const members: Family['members'] = [];
+  const missing: string[] = [];
+  const nozzles: Record<string, (string | undefined)[]> = {};
+  const same = (a?: string, b?: string) => a !== undefined && b !== undefined && Number(a) === Number(b);
+  for (const name of names.slice(0, COMPARE_MAX)) {
+    const f = all.find((x) => x.name === name);
+    if (!f) continue;
+    nozzles[name] = f.members.map((x) => x.nozzle);
+    const want = nozzleFor[name] ?? nozzle;
+    const m = f.members.find((x) => same(x.nozzle, want)) ?? f.members.find((x) => x.nozzle === undefined);
+    if (m) members.push({ ...m, label: f.name });
+    else missing.push(f.name);
+  }
+  const noun = kind === 'filament' ? 'filaments' : 'process presets';
+  const shown = [...new Set(members.map((m) => (m.nozzle === undefined ? undefined : String(Number(m.nozzle)))))];
+  const one = shown.length === 1 && shown[0] !== undefined ? ` · ${Number(shown[0]).toFixed(2)} nozzle` : '';
+  return { family: { kind, name: `Compare ${members.length} ${noun}${one}`, members }, missing, nozzles };
+}
+
+/**
+ * The values in a row that differ from what most of the other columns hold:
+ * with three or more columns, a value that is not the most common one, when
+ * the most common one is held by at least two columns. One index per cell.
+ */
+export function oddOnes(row: Row): boolean[] {
+  const n = row.cells.length;
+  if (n < 3 || !row.nozzlesDiffer) return row.cells.map(() => false);
+  const groups: { value: OrcaValue | undefined; count: number }[] = [];
+  for (const c of row.cells) {
+    const g = groups.find((x) => sameValue(x.value, c.value));
+    if (g) g.count++;
+    else groups.push({ value: c.value, count: 1 });
+  }
+  const top = Math.max(...groups.map((g) => g.count));
+  if (top < 2 || groups.filter((g) => g.count === top).length > 1) return row.cells.map(() => false);
+  const most = groups.find((g) => g.count === top)!.value;
+  return row.cells.map((c) => !sameValue(c.value, most));
 }

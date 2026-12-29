@@ -30,6 +30,7 @@ function apply(rows: { column: Column; key: string; value: OrcaValue | undefined
 export function OrcaUpdateDialog({
   versions,
   baseline,
+  from: initialFrom,
   load,
   presets,
   printerName,
@@ -41,6 +42,8 @@ export function OrcaUpdateDialog({
   versions: string[];
   /** The defaults of the Orca version chosen at the top: the "new" version. */
   baseline: Baseline;
+  /** The version you come from, as chosen at the top. */
+  from?: string;
   load: (version: string) => Promise<Baseline>;
   presets: PresetFile[];
   printerName?: string;
@@ -52,7 +55,7 @@ export function OrcaUpdateDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current?.showModal(), []);
   const older = olderVersions(versions, baseline.orcaVersion);
-  const [from, setFrom] = useState(older[0]);
+  const [from, setFrom] = useState(initialFrom && older.includes(initialFrom) ? initialFrom : older[0]);
   const [before, setBefore] = useState<Baseline>();
   const [error, setError] = useState<string>();
   useEffect(() => {
