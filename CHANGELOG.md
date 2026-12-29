@@ -2,9 +2,9 @@
 
 Goal ids refer to [docs/PURPOSE.md](docs/PURPOSE.md).
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-29)
 
-Step 7: save straight into the Orca data folder (G4).
+Step 7: save straight into the Orca data folder (G4). Also Compare, to see any presets side by side with a nozzle per column (G1, G3), labels for what changed since the Orca version you come from (G5), and the Orca 2.5.3, 2.5.4 and 2.5.5 defaults.
 
 ### 1.0.0-dev.3 (2026-12-29)
 
