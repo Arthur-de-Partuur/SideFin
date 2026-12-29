@@ -376,9 +376,10 @@ export function typeFamilies(baseline: Baseline, presets: PresetFile[], printers
 export const COMPARE_MAX = 6;
 
 /**
- * Compare mode: the presets you ticked, side by side for one nozzle. Each
- * column is one preset family's member for that nozzle (or its preset for all
- * nozzles). Ticked presets that have no preset for the nozzle are listed apart.
+ * Compare mode: the presets you ticked, side by side. Each column is one
+ * preset family's member for its nozzle: the nozzle chosen for that column,
+ * else the nozzle chosen at the top (or the family's preset for all nozzles).
+ * Ticked presets that have no preset for their nozzle are listed apart.
  */
 export function compareFamily(
   presets: PresetFile[],
@@ -386,19 +387,26 @@ export function compareFamily(
   printers: PrinterFamily | undefined,
   nozzle: string | undefined,
   names: string[],
-): { family: Family; missing: string[] } {
+  nozzleFor: Record<string, string> = {},
+): { family: Family; missing: string[]; nozzles: Record<string, (string | undefined)[]> } {
   const all = families(presets, kind, printers);
   const members: Family['members'] = [];
   const missing: string[] = [];
+  const nozzles: Record<string, (string | undefined)[]> = {};
+  const same = (a?: string, b?: string) => a !== undefined && b !== undefined && Number(a) === Number(b);
   for (const name of names.slice(0, COMPARE_MAX)) {
     const f = all.find((x) => x.name === name);
     if (!f) continue;
-    const m = f.members.find((x) => x.nozzle !== undefined && nozzle !== undefined && Number(x.nozzle) === Number(nozzle)) ?? f.members.find((x) => x.nozzle === undefined);
+    nozzles[name] = f.members.map((x) => x.nozzle);
+    const want = nozzleFor[name] ?? nozzle;
+    const m = f.members.find((x) => same(x.nozzle, want)) ?? f.members.find((x) => x.nozzle === undefined);
     if (m) members.push({ ...m, label: f.name });
     else missing.push(f.name);
   }
   const noun = kind === 'filament' ? 'filaments' : 'process presets';
-  return { family: { kind, name: `Compare ${members.length} ${noun}${nozzle ? ` · ${Number(nozzle).toFixed(2)} nozzle` : ''}`, members }, missing };
+  const shown = [...new Set(members.map((m) => (m.nozzle === undefined ? undefined : String(Number(m.nozzle)))))];
+  const one = shown.length === 1 && shown[0] !== undefined ? ` · ${Number(shown[0]).toFixed(2)} nozzle` : '';
+  return { family: { kind, name: `Compare ${members.length} ${noun}${one}`, members }, missing, nozzles };
 }
 
 /**

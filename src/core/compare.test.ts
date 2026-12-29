@@ -35,6 +35,16 @@ describe('compare mode', () => {
     expect(missing).toEqual(['Draft @Me']);
   });
 
+  it('can take each preset at its own nozzle', () => {
+    const { family, nozzles } = compareFamily(presets, 'process', me, '0.4', ['Fine @Me', 'Draft @Me'], { 'Fine @Me': '0.6' });
+    expect(family.name).toBe('Compare 2 process presets');
+    expect(family.members.map((m) => [m.file.json.name, m.nozzle])).toEqual([
+      ['Fine @Me 0.60', '0.6'],
+      ['Draft @Me 0.40', '0.4'],
+    ]);
+    expect(nozzles['Fine @Me']).toEqual(['0.4', '0.6']);
+  });
+
   it('marks the one value that differs from the others', () => {
     const { family } = compareFamily(presets, 'process', me, '0.4', ['Fine @Me', 'Draft @Me', 'Strong @Me']);
     const { columns, dflt } = columnsFor(baseline, family, presets, me);

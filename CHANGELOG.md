@@ -6,6 +6,10 @@ Goal ids refer to [docs/PURPOSE.md](docs/PURPOSE.md).
 
 Step 7: save straight into the Orca data folder (G4).
 
+### 1.0.0-dev.3 (2026-12-29)
+
+- Compare: each column has its own nozzle choice in its header, so you can put a 0.40 preset next to a 0.60 one, for example to compare speeds, which depend on the printer's motion. The nozzle at the top sets all columns at once; a newly ticked preset starts with it. Saved sets keep the nozzle of each column. With mixed nozzles, settings that follow the nozzle (line widths, layer heights) naturally differ. (G1, G3, Arthur's test remark F1)
+
 ### 1.0.0-dev.2 (2026-12-29)
 
 - Compare (Filament and Process tabs, next to By nozzle and By type): tick up to 6 presets in the list and see them side by side for one nozzle, next to the printer maker's default. "Only where they differ" shows just the settings where they are not the same; a blue box marks the one value that differs from the other presets. Click a value to change it, with "Also set this for the other presets shown". Download CSV works as usual. The ticked presets are remembered, and "Save as set…" keeps a named set to tick again in one click (in this browser). (G1, G3, Arthur's request)

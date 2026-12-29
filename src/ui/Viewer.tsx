@@ -211,9 +211,20 @@ export function Viewer({
     store.set('compare', JSON.stringify(next));
   };
   const toggleTick = (name: string) => keepTicked(tickedNow.includes(name) ? tickedNow.filter((x) => x !== name) : tickedNow.length < COMPARE_MAX ? [...tickedNow, name] : tickedNow);
-  const [sets, setSets] = useState<Record<string, Record<string, string[]>>>(() => readJson('compareSets', {}));
+  // A nozzle chosen for one column, per tab and preset; without one a column takes the nozzle at the top.
+  const [colNozzles, setColNozzles] = useState<Record<string, Record<string, string>>>(() => readJson('compareNozzles', {}));
+  const colNozzlesNow = useMemo(() => colNozzles[kind] ?? {}, [colNozzles, kind]);
+  const keepColNozzles = (next: Record<string, string>) => {
+    const all = { ...colNozzles, [kind]: next };
+    setColNozzles(all);
+    store.set('compareNozzles', JSON.stringify(all));
+  };
+  /** A saved set: the ticked presets, and the nozzles chosen per column (older sets hold only the names). */
+  type CompareSet = string[] | { names: string[]; nozzles: Record<string, string> };
+  const setNames = (x: CompareSet) => (Array.isArray(x) ? x : x.names);
+  const [sets, setSets] = useState<Record<string, Record<string, CompareSet>>>(() => readJson('compareSets', {}));
   const setsNow = sets[kind] ?? {};
-  const keepSets = (next: Record<string, string[]>) => {
+  const keepSets = (next: Record<string, CompareSet>) => {
     const all = { ...sets, [kind]: next };
     setSets(all);
     store.set('compareSets', JSON.stringify(all));
@@ -254,8 +265,8 @@ export function Viewer({
     [typeMode, baseline, presets, kind, printers, tNozzle],
   );
   const compared = useMemo(
-    () => (compareMode ? compareFamily(presets, kind, printers, tNozzle, tickedNow.filter((n) => fams.some((f) => f.name === n))) : undefined),
-    [compareMode, presets, kind, printers, tNozzle, tickedNow, fams],
+    () => (compareMode ? compareFamily(presets, kind, printers, tNozzle, tickedNow.filter((n) => fams.some((f) => f.name === n)), colNozzlesNow) : undefined),
+    [compareMode, presets, kind, printers, tNozzle, tickedNow, fams, colNozzlesNow],
   );
   const visible = (c: { nozzle?: string }) => oneNozzle || c.nozzle === undefined || !hidden.includes(c.nozzle);
   const counts = useMemo(
@@ -461,7 +472,7 @@ export function Viewer({
         {oneNozzle && allNozzles.length > 1 && (
           <label className="pick">
             Nozzle{' '}
-            <select value={tNozzle} onChange={(e) => (setTypeNozzle(e.target.value), store.set('typeNozzle', e.target.value))}>
+            <select value={tNozzle} title={compareMode ? 'The nozzle for all columns; each column header can then pick its own' : undefined} onChange={(e) => (setTypeNozzle(e.target.value), store.set('typeNozzle', e.target.value), compareMode && keepColNozzles({}))}>
               {allNozzles.map((n) => (
                 <option key={n} value={n}>
                   {Number(n).toFixed(2)}
@@ -551,7 +562,8 @@ export function Viewer({
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!setName.trim()) return;
-                    keepSets({ ...setsNow, [setName.trim()]: tickedNow });
+                    const nozzles = Object.fromEntries(Object.entries(colNozzlesNow).filter(([n]) => tickedNow.includes(n)));
+                    keepSets({ ...setsNow, [setName.trim()]: Object.keys(nozzles).length ? { names: tickedNow, nozzles } : tickedNow });
                     setSetName(undefined);
                   }}
                 >
@@ -567,9 +579,16 @@ export function Viewer({
               {Object.keys(setsNow).length > 0 && (
                 <>
                   <span className="lbl">Saved sets</span>
-                  {Object.entries(setsNow).map(([name, names]) => (
+                  {Object.entries(setsNow).map(([name, set]) => (
                     <span key={name} className="row set">
-                      <button className="linkbtn" title={names.join(', ')} onClick={() => keepTicked(names.slice(0, COMPARE_MAX))}>
+                      <button
+                        className="linkbtn"
+                        title={setNames(set).map((n) => (!Array.isArray(set) && set.nozzles[n] ? `${n} (${Number(set.nozzles[n]).toFixed(2)})` : n)).join(', ')}
+                        onClick={() => {
+                          keepTicked(setNames(set).slice(0, COMPARE_MAX));
+                          keepColNozzles(Array.isArray(set) ? {} : set.nozzles);
+                        }}
+                      >
                         {name}
                       </button>
                       <button
@@ -628,7 +647,7 @@ export function Viewer({
                 )}
                 {compared && compared.missing.length > 0 && (
                   <span className="muted small">
-                    · no {Number(tNozzle).toFixed(2)} nozzle preset for {compared.missing.join(', ')}
+                    · no preset for {compared.missing.map((n) => `${n} (${Number(colNozzlesNow[n] ?? tNozzle).toFixed(2)})`).join(', ')}
                   </span>
                 )}
                 {compareMode && tickedNow.length === 1 && <span className="muted small">· tick one more preset to compare</span>}
@@ -710,7 +729,24 @@ export function Viewer({
                       {view.columns.map((c) => (
                         <th key={c.name} title={c.name}>
                           {c.label}
-                          {compareMode && c.nozzle && <small className="thsub">{Number(c.nozzle).toFixed(2)} nozzle</small>}
+                          {compareMode && c.nozzle && (compared?.nozzles[c.label]?.filter(Boolean).length ?? 0) > 1 ? (
+                            <small className="thsub">
+                              <select
+                                aria-label={`Nozzle for ${c.label}`}
+                                value={c.nozzle}
+                                onChange={(e) => keepColNozzles({ ...colNozzlesNow, [c.label]: e.target.value })}
+                              >
+                                {compared!.nozzles[c.label].filter((n): n is string => !!n).map((n) => (
+                                  <option key={n} value={n}>
+                                    {Number(n).toFixed(2)}
+                                  </option>
+                                ))}
+                              </select>{' '}
+                              nozzle
+                            </small>
+                          ) : (
+                            compareMode && c.nozzle && <small className="thsub">{Number(c.nozzle).toFixed(2)} nozzle</small>
+                          )}
                         </th>
                       ))}
                       <th title={view.dflt?.name}>{defaultLabel(view.dflt)}</th>

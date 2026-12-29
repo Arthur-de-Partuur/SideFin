@@ -245,3 +245,4 @@ td.v.odd { box-shadow: inset 0 0 0 2px var(--noz); }
 /* What changed since the Orca version you come from. */
 .tag.chg { border-color: var(--warn); color: var(--warn); }
 .sincedot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 1px; }
+th .thsub select { font: inherit; font-size: 11px; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 2px; }
