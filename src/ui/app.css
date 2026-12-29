@@ -227,3 +227,21 @@ ol.backups .bk { margin: 6px 0 10px; padding: 8px 10px; border: 1px solid var(--
 ol.backups .bk ul { margin: 0 0 6px; padding-left: 18px; }
 .notice { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 12px; }
 .notice > span { margin-right: auto; }
+
+/* Compare mode: ticks in the list, the set bar, the odd one out. */
+.fam:disabled { opacity: .5; cursor: default; }
+.fam.sel { background: var(--surface); font-weight: 600; }
+.fam input[type='checkbox'] { margin: 0 8px 0 0; accent-color: var(--accent); vertical-align: -2px; pointer-events: none; }
+.tickhint { margin: 0 0 6px; }
+.selbar, .sincebox { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.selbar + .sincebox { margin-top: 4px; }
+.selbar .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.selbar input { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; width: 140px; }
+.selbar .lbl { margin: 4px 0 0; }
+.sincebox .linkbtn.on { font-weight: 600; }
+th .thsub { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 11px; }
+td.v.odd { box-shadow: inset 0 0 0 2px var(--noz); }
+.sw.odd { box-shadow: inset 0 0 0 2px var(--noz); background: transparent; }
+/* What changed since the Orca version you come from. */
+.tag.chg { border-color: var(--warn); color: var(--warn); }
+.sincedot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 1px; }

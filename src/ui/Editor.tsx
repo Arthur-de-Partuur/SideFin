@@ -18,6 +18,8 @@ export interface EditTarget {
   perVariant: boolean;
   /** Other presets in view that the change can also be applied to (the By type view). */
   others: number;
+  /** What the others are called: filament or preset. */
+  othersNoun?: string;
   /** Why a value would look odd, by SideFin's warning rules. */
   warn: (value: OrcaValue) => Warning | undefined;
   /** For a value changed in SideFin: what your file holds (undefined = not set in the file, so inherited). */
@@ -125,7 +127,7 @@ export function Editor({
       {target.others > 0 && (
         <label className="check small">
           <input type="checkbox" checked={forAll} onChange={(e) => setForAll(e.target.checked)} />
-          Also set this for the other {target.others} {target.others === 1 ? 'filament' : 'filaments'} shown
+          Also set this for the other {target.others} {target.othersNoun ?? 'filament'}{target.others === 1 ? '' : 's'} shown
         </label>
       )}
       {error && <p className="error small">{error.error}</p>}

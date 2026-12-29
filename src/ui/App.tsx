@@ -6,6 +6,7 @@ import { printerFamilies } from '../core/table';
 import type { Baseline, BaselineIndex, ProfileJson } from '../core/types';
 import { isNewer, onlineVersion } from '../core/update';
 import { olderVersions } from '../core/orcaUpdate';
+import { versionsBetween } from '../core/since';
 import { OrcaUpdateDialog } from './OrcaUpdate';
 import { allowRead, canPickFolder, canWrite, readFileList, readFolder, rememberedFolder, rememberFolder, type FolderFile } from './folder';
 import { BackupsDialog, type SaveResult } from './Save';
@@ -54,7 +55,10 @@ export function App() {
   const [baseline, setBaseline] = useState<Baseline>();
   // Defaults of other Orca versions, loaded when needed (What changed, "new in" marks).
   const cache = useRef<Record<string, Promise<Baseline>>>({});
-  const [previous, setPrevious] = useState<Baseline>();
+  // The Orca version you come from, for the "new in" and "default changed" labels.
+  const [cameFrom, setCameFrom] = useState<string | undefined>(store.get('cameFrom'));
+  /** Defaults of every version from the one you come from up to the chosen one, oldest first. */
+  const [orcaHistory, setOrcaHistory] = useState<Baseline[]>();
   const [showUpdate, setShowUpdate] = useState(false);
   const [showBackups, setShowBackups] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -114,14 +118,17 @@ export function App() {
         setBaseline(b);
       })
       .catch((e) => setError(`Could not load the Orca ${orca} defaults (${e.message}).`));
-    // The version before it, for "new in" marks in the table.
-    const prev = olderVersions(
-      index!.versions.map((v) => v.orcaVersion),
-      orca,
-    )[0];
-    setPrevious(undefined);
-    if (prev) loadVersion(prev).then(setPrevious, () => undefined);
   }, [index, orca]);
+
+  const older = index && orca ? olderVersions(index.versions.map((v) => v.orcaVersion), orca) : [];
+  // The version you come from must be older than the chosen one; else the version before it.
+  const since = cameFrom && older.includes(cameFrom) ? cameFrom : older[0];
+  useEffect(() => {
+    setOrcaHistory(undefined);
+    if (!index || !orca || !since) return;
+    const list = versionsBetween(index.versions.map((v) => v.orcaVersion), since, orca);
+    Promise.all(list.map((v) => loadVersion(v))).then(setOrcaHistory, () => undefined);
+  }, [index, orca, since]);
 
   useEffect(() => {
     const check = () =>
@@ -302,6 +309,24 @@ export function App() {
             </select>
           </label>
         )}
+        {index && older.length > 0 && (
+          <label className="pick" title="The Orca version you used before. The table labels settings that are new or whose default changed since then.">
+            I come from{' '}
+            <select
+              value={since}
+              onChange={(e) => {
+                setCameFrom(e.target.value);
+                store.set('cameFrom', e.target.value);
+              }}
+            >
+              {older.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {loaded && baseline && index && index.versions.length > 1 && (
           <button className="ghost" onClick={() => setShowUpdate(true)} title="What an Orca update changes for your presets">
             What changed in Orca
@@ -411,7 +436,9 @@ export function App() {
       {loaded && baseline && loaded.presets.length > 0 && (
         <Viewer
           baseline={baseline}
-          previous={previous}
+          history={orcaHistory && orcaHistory[orcaHistory.length - 1]?.orcaVersion === baseline.orcaVersion ? orcaHistory : undefined}
+          printerName={printer?.name}
+          onOrcaUpdate={() => setShowUpdate(true)}
           presets={presets}
           printers={printer}
           changed={changed}
@@ -425,6 +452,7 @@ export function App() {
         <OrcaUpdateDialog
           versions={index.versions.map((v) => v.orcaVersion)}
           baseline={baseline}
+          from={since}
           load={loadVersion}
           presets={presets}
           printerName={printer?.name}

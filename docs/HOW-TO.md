@@ -7,11 +7,12 @@
    - `src/core/`: logic without any screen code. Every rule here has a test next to it (`*.test.ts`).
      - `resolve.ts`: the value in effect of each setting and where it comes from.
      - `presets.ts`: finds presets in the chosen folder and groups them per nozzle.
-     - `table.ts`: the rows and columns the viewer shows.
+     - `table.ts`: the rows and columns the viewer shows, also for Compare (`compareFamily`, `oddOnes`).
      - `edit.ts`: checking a typed value as Orca would, changing a preset, and writing it as Orca does (keys sorted, four spaces).
      - `export.ts`: the zip and CSV files the app hands you.
      - `sidefin.ts`: SideFin's own file `<data folder>/sidefin/sidefin.json` (maker's advice, calibration log, hardware) and which tests are due.
      - `save.ts`: saving into the Orca data folder: backup folder names, which old backups to remove (keep the last 10), and which files changed on disk since SideFin read them. The browser part (writing files, backups, restore) is in `src/ui/folder.ts`.
+     - `since.ts`: the labels "new in" and "default changed in" since the Orca version you come from (`sinceMarks`).
      - `orcaUpdate.ts`: what an Orca update changes for your presets: changed inherited values, own values that are an old default, new and obsolete settings.
      - `calibrate.ts`: the calibration methods (Orca, Ellis, hotend flow tester) and the values to type into each, worked out from the presets. For the hotend flow tester it also turns the printer's start and end G-code into the tool's `${variable}` form (`flowTesterGcode`).
    - `src/ui/`: the screens.

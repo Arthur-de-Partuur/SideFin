@@ -6,6 +6,13 @@ Goal ids refer to [docs/PURPOSE.md](docs/PURPOSE.md).
 
 Step 7: save straight into the Orca data folder (G4).
 
+### 1.0.0-dev.2 (2026-12-29)
+
+- Compare (Filament and Process tabs, next to By nozzle and By type): tick up to 6 presets in the list and see them side by side for one nozzle, next to the printer maker's default. "Only where they differ" shows just the settings where they are not the same; a blue box marks the one value that differs from the other presets. Click a value to change it, with "Also set this for the other presets shown". Download CSV works as usual. The ticked presets are remembered, and "Save as set…" keeps a named set to tick again in one click (in this browser). (G1, G3, Arthur's request)
+- "I come from" (top bar): the Orca version you used before (default: the version before the chosen one). The table labels each setting since then: blue "new in 2.5.5" for a new setting, orange "default changed in 2.5.4 · was 0" where the printer maker's profile or Orca's built-in default changed (hover for the old value), and red "unknown to Orca" as before. Before, "new in" only compared with the version just before. (G5, Arthur's request)
+- Below the preset list: since that version, how many settings on this tab are new and how many presets use a default that changed (an orange dot marks those presets), "Show only what changed since …" and a link to What changed in Orca, which now starts from the same version. The filter "Only what changed since …" also shows changed settings that Orca hides at the chosen level. (G5)
+- Orca defaults for 2.5.3, 2.5.4 and 2.5.5 (added by the weekly check). From 2.5.2 to 2.5.5: 1 new setting, no built-in defaults changed, no RatRig printer or process profiles changed, 2 RatRig filament profiles changed. (G5)
+
 ### 1.0.0-dev.1
 
 - Save replaces Export in Chrome and Edge: it writes the changed presets and `sidefin/sidefin.json` into your Orca data folder. The browser asks once per visit for permission to edit files. Firefox, which cannot write to folders, keeps Export. (G4)

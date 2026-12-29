@@ -371,3 +371,52 @@ export function typeFamilies(baseline: Baseline, presets: PresetFile[], printers
     .map(([name, members]) => ({ kind: 'filament' as const, name, members: members.sort((a, b) => a.label!.localeCompare(b.label!)) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Most presets SideFin compares side by side in Compare mode. */
+export const COMPARE_MAX = 6;
+
+/**
+ * Compare mode: the presets you ticked, side by side for one nozzle. Each
+ * column is one preset family's member for that nozzle (or its preset for all
+ * nozzles). Ticked presets that have no preset for the nozzle are listed apart.
+ */
+export function compareFamily(
+  presets: PresetFile[],
+  kind: PresetKind,
+  printers: PrinterFamily | undefined,
+  nozzle: string | undefined,
+  names: string[],
+): { family: Family; missing: string[] } {
+  const all = families(presets, kind, printers);
+  const members: Family['members'] = [];
+  const missing: string[] = [];
+  for (const name of names.slice(0, COMPARE_MAX)) {
+    const f = all.find((x) => x.name === name);
+    if (!f) continue;
+    const m = f.members.find((x) => x.nozzle !== undefined && nozzle !== undefined && Number(x.nozzle) === Number(nozzle)) ?? f.members.find((x) => x.nozzle === undefined);
+    if (m) members.push({ ...m, label: f.name });
+    else missing.push(f.name);
+  }
+  const noun = kind === 'filament' ? 'filaments' : 'process presets';
+  return { family: { kind, name: `Compare ${members.length} ${noun}${nozzle ? ` · ${Number(nozzle).toFixed(2)} nozzle` : ''}`, members }, missing };
+}
+
+/**
+ * The values in a row that differ from what most of the other columns hold:
+ * with three or more columns, a value that is not the most common one, when
+ * the most common one is held by at least two columns. One index per cell.
+ */
+export function oddOnes(row: Row): boolean[] {
+  const n = row.cells.length;
+  if (n < 3 || !row.nozzlesDiffer) return row.cells.map(() => false);
+  const groups: { value: OrcaValue | undefined; count: number }[] = [];
+  for (const c of row.cells) {
+    const g = groups.find((x) => sameValue(x.value, c.value));
+    if (g) g.count++;
+    else groups.push({ value: c.value, count: 1 });
+  }
+  const top = Math.max(...groups.map((g) => g.count));
+  if (top < 2 || groups.filter((g) => g.count === top).length > 1) return row.cells.map(() => false);
+  const most = groups.find((g) => g.count === top)!.value;
+  return row.cells.map((c) => !sameValue(c.value, most));
+}
